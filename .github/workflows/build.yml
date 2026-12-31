@@ -11,26 +11,34 @@ permissions:
 
 jobs:
   roothide:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       THEOS: ${{ github.workspace }}/../theos
       THEOS_REF: bd7472278437fc1d37c083bb391f17152e924527
+      SDKS_REF: 87295f1333980f7d0d6f69a0c6ba57fa11fe5c6d
+      TOOLCHAIN_URL: https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz
     steps:
       - uses: actions/checkout@v7
 
       - name: Install tools
-        run: brew install ldid make dpkg xz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git libxml2 libtinfo6 xz-utils
 
       - name: Set up roothide/theos
         run: |
           git clone https://github.com/roothide/theos.git "$THEOS"
           git -C "$THEOS" checkout "$THEOS_REF"
           git -C "$THEOS" submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain" "$THEOS/sdks"
+          curl -fsSL "$TOOLCHAIN_URL" | tar -xJf - -C "$THEOS/toolchain"
+          git clone --filter=blob:none --no-checkout https://github.com/theos/sdks.git /tmp/sdks
+          git -C /tmp/sdks sparse-checkout set iPhoneOS16.5.sdk
+          git -C /tmp/sdks checkout "$SDKS_REF"
+          cp -a /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
 
       - name: Build
-        run: |
-          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
-          make clean package FINALPACKAGE=1
+        run: make clean package FINALPACKAGE=1
 
       - name: Verify package
         run: |
@@ -41,6 +49,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: icloud409diag
+          name: ICloud409Diag-roothide
           path: packages/*.deb
           if-no-files-found: error
