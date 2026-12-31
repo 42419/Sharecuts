@@ -1,10 +1,8 @@
 #import <Foundation/Foundation.h>
-#import <objc/runtime.h>
-#include <dlfcn.h>
 #include <roothide.h>
 
 // Diagnostic only: record the dialog Apple returns with an HTTP 409 from setup.icloud.com.
-// No request data, headers or other response fields are written.
+// Reads parsed plists only, and does not touch any method that iauth hooks.
 
 static void diagLog(NSString *line) {
     NSString *msg = [NSString stringWithFormat:@"%@ [%@] %@\n", [NSDate date],
@@ -28,29 +26,23 @@ static NSString *redact(id value) {
     return s;
 }
 
-%hook AAResponse
-- (id)initWithHTTPResponse:(NSHTTPURLResponse *)response data:(NSData *)data mediaType:(id)mediaType {
-    if ([response isKindOfClass:NSHTTPURLResponse.class] && response.statusCode == 409 &&
-        [response.URL.host hasSuffix:@"icloud.com"]) {
-        id body = data.length ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
-        if ([body isKindOfClass:NSDictionary.class]) {
-            diagLog([NSString stringWithFormat:@"409 %@", response.URL.path]);
-            for (NSString *key in @[@"DialogType", @"ErrorID", @"Header", @"Body", @"description", @"localizedError",
-                                    @"DefaultButtonLabel", @"DefaultButtonLink",
-                                    @"AlternateButtonLabel", @"AlternateButtonLink", @"HelpLink"]) {
-                id value = body[key];
-                if (value) diagLog([NSString stringWithFormat:@"  %@: %@", key, redact(value)]);
-            }
-        } else {
-            diagLog([NSString stringWithFormat:@"409 %@ (body is not a plist dictionary)", response.URL.path]);
+%hook NSPropertyListSerialization
++ (id)propertyListWithData:(NSData *)data options:(NSPropertyListReadOptions)options format:(NSPropertyListFormat *)format error:(NSError **)error {
+    id plist = %orig;
+    if ([plist isKindOfClass:NSDictionary.class] && plist[@"DialogType"] && plist[@"localizedError"]) {
+        diagLog(@"sign-in dialog:");
+        for (NSString *key in @[@"DialogType", @"ErrorID", @"Header", @"Body", @"description", @"localizedError",
+                                @"DefaultButtonLabel", @"DefaultButtonLink",
+                                @"AlternateButtonLabel", @"AlternateButtonLink", @"HelpLink"]) {
+            id value = plist[key];
+            if (value) diagLog([NSString stringWithFormat:@"  %@: %@", key, redact(value)]);
         }
     }
-    return %orig;
+    return plist;
 }
 %end
 
 %ctor {
-    dlopen("/System/Library/PrivateFrameworks/AppleAccount.framework/AppleAccount", RTLD_NOW);
-    diagLog(objc_getClass("AAResponse") ? @"loaded, AAResponse found" : @"loaded, AAResponse MISSING");
     %init;
+    diagLog(@"loaded 0.0.2");
 }
