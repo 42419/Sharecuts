@@ -1,7 +1,7 @@
 Package: daniel.sharecuts
 Name: Sharecuts
 Depends: mobilesubstrate
-Version: 0.0.4
+Version: 0.0.5
 Architecture: iphoneos-arm
 Description: Share/import shortcuts as files.
 Maintainer: daniel
