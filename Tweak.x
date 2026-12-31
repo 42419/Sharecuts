@@ -1,44 +1,48 @@
-// Temporary diagnostic: records the dialog text of a 409 from setup.icloud.com.
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 #include <dlfcn.h>
 #include <roothide.h>
 
-static void DiagLog(NSString *line) {
+// Diagnostic only: record the dialog Apple returns with an HTTP 409 from setup.icloud.com.
+// No request data, headers or other response fields are written.
+
+static void diagLog(NSString *line) {
+    NSString *msg = [NSString stringWithFormat:@"%@ [%@] %@\n", [NSDate date],
+                     NSProcessInfo.processInfo.processName, line];
+    FILE *f = fopen(jbroot("/tmp/icloud409.log"), "a");
+    if (f) {
+        fputs(msg.UTF8String, f);
+        fclose(f);
+    }
     NSLog(@"[icloud409] %@", line);
-    NSString *path = jbroot(@"/tmp/icloud409.log");
-    FILE *f = fopen(path.fileSystemRepresentation, "a");
-    if (!f) return;
-    fprintf(f, "%s [%s] %s\n", NSDate.date.description.UTF8String,
-            NSProcessInfo.processInfo.processName.UTF8String, line.UTF8String);
-    fclose(f);
 }
 
-// Strips e-mail addresses and URL query strings.
-static NSString *Redact(id value) {
+static NSString *redact(id value) {
     NSString *s = [value description];
-    s = [s stringByReplacingOccurrencesOfString:@"[A-Z0-9._%+-]+@[A-Z0-9.-]+" withString:@"<email>"
-            options:NSRegularExpressionSearch | NSCaseInsensitiveSearch range:NSMakeRange(0, s.length)];
-    return [s stringByReplacingOccurrencesOfString:@"\\?[^\\s\"<]+=[^\\s\"<]*" withString:@"?<redacted>"
-            options:NSRegularExpressionSearch range:NSMakeRange(0, s.length)];
+    for (NSString *pattern in @[@"[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+                                @"\\?[^\\s\"<]+", @"\\+?\\d{7,}"]) {
+        s = [s stringByReplacingOccurrencesOfString:pattern withString:@"<redacted>"
+                                            options:NSRegularExpressionSearch
+                                              range:NSMakeRange(0, s.length)];
+    }
+    return s;
 }
 
 %hook AAResponse
-- (id)initWithHTTPResponse:(id)response data:(id)data mediaType:(id)mediaType {
-    if ([response isKindOfClass:[NSHTTPURLResponse class]] && [data isKindOfClass:[NSData class]]) {
-        NSHTTPURLResponse *http = response;
-        if (http.statusCode == 409 && [http.URL.host isEqualToString:@"setup.icloud.com"]) {
-            id body = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
-            if (!body) body = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            DiagLog([NSString stringWithFormat:@"409 %@", http.URL.path]);
-            if ([body isKindOfClass:[NSDictionary class]]) {
-                for (NSString *key in @[@"DialogType", @"ErrorID", @"Header", @"Body", @"description",
-                                        @"localizedError", @"DefaultButtonLabel", @"DefaultButtonLink",
-                                        @"AlternateButtonLabel", @"AlternateButtonLink", @"HelpLink"]) {
-                    if (body[key]) DiagLog([NSString stringWithFormat:@"%@ = %@", key, Redact(body[key])]);
-                }
-            } else {
-                DiagLog(@"body is not a plist or JSON dictionary");
+- (id)initWithHTTPResponse:(NSHTTPURLResponse *)response data:(NSData *)data mediaType:(id)mediaType {
+    if ([response isKindOfClass:NSHTTPURLResponse.class] && response.statusCode == 409 &&
+        [response.URL.host hasSuffix:@"icloud.com"]) {
+        id body = data.length ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+        if ([body isKindOfClass:NSDictionary.class]) {
+            diagLog([NSString stringWithFormat:@"409 %@", response.URL.path]);
+            for (NSString *key in @[@"DialogType", @"ErrorID", @"Header", @"Body", @"description", @"localizedError",
+                                    @"DefaultButtonLabel", @"DefaultButtonLink",
+                                    @"AlternateButtonLabel", @"AlternateButtonLink", @"HelpLink"]) {
+                id value = body[key];
+                if (value) diagLog([NSString stringWithFormat:@"  %@: %@", key, redact(value)]);
             }
+        } else {
+            diagLog([NSString stringWithFormat:@"409 %@ (body is not a plist dictionary)", response.URL.path]);
         }
     }
     return %orig;
@@ -46,8 +50,7 @@ static NSString *Redact(id value) {
 %end
 
 %ctor {
-    // Load the class first, otherwise the hook can silently miss it.
     dlopen("/System/Library/PrivateFrameworks/AppleAccount.framework/AppleAccount", RTLD_NOW);
+    diagLog(objc_getClass("AAResponse") ? @"loaded, AAResponse found" : @"loaded, AAResponse MISSING");
     %init;
-    DiagLog([NSString stringWithFormat:@"loaded, AAResponse=%d", objc_getClass("AAResponse") != Nil]);
 }
