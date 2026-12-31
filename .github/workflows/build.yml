@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   roothide:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       THEOS: ${{ github.workspace }}/../theos
       THEOS_REF: bd7472278437fc1d37c083bb391f17152e924527
