@@ -1,9 +1,9 @@
-Package: daniel.sharecuts
-Name: Sharecuts
+Package: local.icloud409diag
+Name: iCloud 409 Diag
 Depends: mobilesubstrate
-Version: 0.0.5
+Version: 0.0.1
 Architecture: iphoneos-arm
-Description: Share/import shortcuts as files.
+Description: Temporary iCloud sign-in diagnostic. Uninstall after use.
 Maintainer: daniel
 Author: daniel
 Section: Tweaks

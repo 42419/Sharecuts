@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, "diag/**"]
   pull_request:
   workflow_dispatch:
 
@@ -41,6 +41,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Sharecuts-roothide
+          name: icloud409diag
           path: packages/*.deb
           if-no-files-found: error
